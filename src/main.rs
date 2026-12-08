@@ -230,31 +230,40 @@ fn run_settings() {
     });
 }
 
+/// Both platforms get a title bar with a close button: Linux asks for client-side
+/// decorations and draws it (`titlebar()`), macOS uses the native one.
+/// Linux: a PopUp. macOS: a PopUp is a non-activating panel (above every app, on every
+/// Space, no keyboard until clicked, so Esc does nothing at first); a normal window takes
+/// the keyboard when it opens.
+fn popup_options(bounds: Bounds<gpui::Pixels>) -> WindowOptions {
+    WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(bounds)),
+        titlebar: Some(gpui::TitlebarOptions {
+            title: Some("Breathythm".into()),
+            ..Default::default()
+        }),
+        window_decorations: Some(gpui::WindowDecorations::Client),
+        is_minimizable: false,
+        kind: if cfg!(target_os = "macos") {
+            WindowKind::Normal
+        } else {
+            WindowKind::PopUp
+        },
+        is_resizable: false,
+        app_id: Some("breathythm".into()),
+        ..Default::default()
+    }
+}
+
 fn run_popup() {
     let Ok(_lock) = single_instance("popup") else {
         return;
     };
     Application::new().run(|cx: &mut App| {
         cx.bind_keys([KeyBinding::new("escape", Close, None)]);
-        let options = WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
-                None,
-                // 420 canvas + 52 label row + title bar (canvas gets it where the system draws one).
-                size(px(420.), px(472. + TITLEBAR_H)),
-                cx,
-            ))),
-            titlebar: Some(gpui::TitlebarOptions {
-                title: Some("Breathythm".into()),
-                ..Default::default()
-            }),
-            window_decorations: Some(gpui::WindowDecorations::Client),
-            is_minimizable: false,
-            kind: WindowKind::PopUp,
-            is_resizable: false,
-            app_id: Some("breathythm".into()),
-            ..Default::default()
-        };
-        cx.open_window(options, |window, cx| {
+        // 420 canvas + 52 label row + title bar (canvas gets it where the system draws one).
+        let bounds = Bounds::centered(None, size(px(420.), px(472. + TITLEBAR_H)), cx);
+        cx.open_window(popup_options(bounds), |window, cx| {
             cx.new(|cx| {
                 let focus = cx.focus_handle();
                 window.focus(&focus);
@@ -396,6 +405,14 @@ fn run_tray() {
 
     // GPUI only hosts the macOS run loop here; this process opens no window.
     Application::new().run(|_cx: &mut App| {
+        // gpui makes every app a Dock app ("Regular"); the tray lives in the menu bar, so switch
+        // it to "Accessory": no Dock icon, no app menu. Only here: the popup and settings stay
+        // Regular, because macOS does not bring an Accessory app's new window to the front.
+        if let Some(mtm) = objc2::MainThreadMarker::new() {
+            use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy};
+            NSApplication::sharedApplication(mtm)
+                .setActivationPolicy(NSApplicationActivationPolicy::Accessory);
+        }
         TrayIconEvent::set_event_handler(Some(|e| {
             if let TrayIconEvent::Click {
                 button: MouseButton::Left,
@@ -466,6 +483,20 @@ mod tests {
         );
         let dir = std::env::var_os("XDG_RUNTIME_DIR").map_or_else(std::env::temp_dir, Into::into);
         let _ = std::fs::remove_file(dir.join(format!("breathythm-{role}.lock")));
+    }
+
+    #[test]
+    fn popup_window_per_platform() {
+        let o = popup_options(Bounds::default());
+        // A title bar with a close button everywhere: drawn on Linux, native on macOS.
+        assert!(o.titlebar.is_some_and(|t| !t.appears_transparent));
+        if cfg!(target_os = "macos") {
+            // A PopUp is a non-activating panel there: above every app, on every Space,
+            // no keyboard until clicked. A normal window takes Esc at once.
+            assert_eq!(o.kind, WindowKind::Normal);
+        } else {
+            assert_eq!(o.kind, WindowKind::PopUp);
+        }
     }
 
     #[test]
