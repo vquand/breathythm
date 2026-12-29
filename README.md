@@ -33,7 +33,7 @@ One click on the tray icon opens a breathing guide in the middle of your screen.
   | Standard | 3 s        | 1 s  | 6 s         | 10 s       | 6           | 30 breaths       |
   | Slow     | 4 s        | 2 s  | 9 s         | 15 s       | 4           | 20 breaths       |
 
-- **Four themes.** Pentagon, Circles, a sleepy Face and rolling Wave water. Each one shows the phase by color
+- **Five themes.** Pentagon, Circles, a sleepy Face, rolling Wave water and Sound bars that buzz with your airflow. Each one shows the phase by color
   (green in, yellow hold, pink-violet out, blending around the color wheel at each change) and by a big
   **In / Hold / Out** label.
 - **Your session, your length.** Count it in minutes or in breaths.
