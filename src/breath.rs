@@ -161,7 +161,7 @@ pub struct Frame {
     /// Lung fill in [0, 1].
     pub level: f32,
     pub phase: Phase,
-    /// Seconds since start; Wave uses it for motion that goes on whatever the breath does.
+    /// Seconds since start; drives the motion in Wave and Sound.
     pub t: f32,
     /// Phase color 0xRRGGBB, blended along the cycle (`Pace::tint`).
     pub tint: u32,
@@ -178,6 +178,7 @@ pub const THEMES: &[(&str, Theme, u32)] = &[
     ("Circles", |f| outline(circles(f.level), f), 0xd1d5db),
     ("Face", face, 0x2b2b2b), // satin black on the bright phase colors
     ("Wave", wave, 0xd1d5db),
+    ("Sound", sound, 0xd1d5db),
 ];
 
 /// Outline themes: fixed outer line, inner shape tinted by phase.
@@ -439,6 +440,36 @@ fn wave(f: &Frame) -> Vec<Shape> {
         },
         disc_ring(),
     ]
+}
+
+/// Audio bars around a center line: they stretch vertically breathing in, stay tall in the
+/// hold and shrink breathing out. Total bar length tracks `level`, like the other themes'
+/// area. They jitter in proportion to airflow speed, so the fastest airflow vibrates most and the
+/// hold is still.
+fn sound(f: &Frame) -> Vec<Shape> {
+    const BARS: usize = 25;
+    const MIN: f32 = 0.03;
+    const MAX: f32 = 0.82;
+    let level = f.level.clamp(0.0, 1.0);
+    // |sin| airflow in [0, 1], recovered from the cosine easing in `Pace::level`.
+    let flow = 2.0 * (level * (1.0 - level)).sqrt();
+    let c = f.tint << 8 | 0xff;
+    let mut v = vec![Shape {
+        pts: vec![(-0.95, 0.0), (0.95, 0.0)],
+        closed: false,
+        fill: None,
+        stroke: Some((0.008, 0xffffff33)),
+    }];
+    for i in 0..BARS {
+        let k = i as f32;
+        let x = (k / (BARS - 1) as f32 - 0.5) * 1.8;
+        // Bell envelope with a fixed per-bar ripple, so it reads as a waveform, not a hill.
+        let shape = (-x * x / 0.45).exp() * (0.8 + 0.2 * (k * 2.4).sin());
+        let buzz = 0.5 * (11.0 * f.t + k * 1.7).sin() + 0.5 * (17.0 * f.t + k * 0.9).sin();
+        let h = (MIN + (MAX - MIN) * level * shape) * (1.0 + 0.3 * flow * buzz);
+        v.extend(line(vec![(x, -h), (x, h)], 0.04, c));
+    }
+    v
 }
 
 /// Height y (down) of a flat water line that leaves `frac` of the unit disc below it.
@@ -742,6 +773,30 @@ mod tests {
             a.iter().zip(&b).any(|(p, q)| (p.1 - q.1).abs() > 0.01),
             "waves move"
         );
+    }
+
+    #[test]
+    fn sound_stretches_and_buzzes_with_airflow() {
+        let at = |level: f32, t: f32| {
+            sound(&Frame {
+                level,
+                phase: Phase::In,
+                t,
+                tint: COLORS[0],
+                expression: [1.0, 0.0, 0.0],
+            })
+            .iter()
+            .flat_map(|s| s.pts.iter().map(|p| p.1.abs()))
+            .fold(0.0f32, f32::max)
+        };
+        assert!(at(0.0, 0.0) < 0.05, "flat when empty");
+        assert!(at(1.0, 0.0) > 0.7, "tall when full");
+        for i in 0..2000 {
+            let (level, t) = ((i % 20) as f32 / 19.0, i as f32 * 0.05);
+            assert!(at(level, t) < 1.0, "stays in the canvas");
+        }
+        assert_eq!(at(1.0, 0.0), at(1.0, 0.7), "still in the hold");
+        assert_ne!(at(0.5, 0.0), at(0.5, 0.7), "buzzes with airflow");
     }
 
     #[test]
