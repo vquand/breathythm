@@ -10,7 +10,7 @@ One click on the tray icon opens a breathing guide in the middle of your screen.
   <img src="docs/face.gif" width="200" alt="Face theme: a sleepy face grows, puffs its cheeks while holding, and blows out">
   <img src="docs/wave.gif" width="200" alt="Wave theme: rolling water rises in a round glass as you breathe in and falls as you breathe out">
 </p>
-<p align="center"><sub>One 10-second breath in each theme, drawn by the app's own theme code.</sub></p>
+<p align="center"><sub>One 10-second breath in four of the five themes, drawn by the app's own theme code.</sub></p>
 
 ## Why it helps
 

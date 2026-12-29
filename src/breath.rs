@@ -81,7 +81,6 @@ impl Pace {
                 t,
                 tint: COLORS[2],
                 expression: [0.0, 0.0, 1.0],
-                flow: 0.0,
             };
         }
         let c = t.rem_euclid(self.cycle());
@@ -92,11 +91,6 @@ impl Pace {
             Phase::Out => c - self.inhale - self.hold,
         };
         let (first, last) = (t < self.cycle(), t >= end - self.cycle());
-        let flow = match phase {
-            Phase::In => (PI * since / self.inhale).sin(),
-            Phase::Hold => 0.0,
-            Phase::Out => (PI * since / self.exhale).sin(),
-        };
         Frame {
             level: self.level(t),
             phase,
@@ -107,7 +101,6 @@ impl Pace {
             } else {
                 weights(phase, since)
             },
-            flow,
         }
     }
 
@@ -168,14 +161,12 @@ pub struct Frame {
     /// Lung fill in [0, 1].
     pub level: f32,
     pub phase: Phase,
-    /// Seconds since start; Wave uses it for motion that goes on whatever the breath does.
+    /// Seconds since start; drives the motion in Wave and Sound.
     pub t: f32,
     /// Phase color 0xRRGGBB, blended along the cycle (`Pace::tint`).
     pub tint: u32,
     /// Face expression weights of [In, Hold, Out], summing to 1 (`weights`).
     pub expression: [f32; 3],
-    /// Airflow speed in [0, 1]: |d level / dt| over its peak in this phase (|sin|, 0 in hold).
-    pub flow: f32,
 }
 
 /// A theme turns a frame into shapes, painted in order.
@@ -453,12 +444,15 @@ fn wave(f: &Frame) -> Vec<Shape> {
 
 /// Audio bars around a center line: they stretch vertically breathing in, stay tall in the
 /// hold and shrink breathing out. Total bar length tracks `level`, like the other themes'
-/// area. They jitter in proportion to `flow`, so the fastest airflow vibrates most and the
+/// area. They jitter in proportion to airflow speed, so the fastest airflow vibrates most and the
 /// hold is still.
 fn sound(f: &Frame) -> Vec<Shape> {
     const BARS: usize = 25;
     const MIN: f32 = 0.03;
     const MAX: f32 = 0.82;
+    let level = f.level.clamp(0.0, 1.0);
+    // |sin| airflow in [0, 1], recovered from the cosine easing in `Pace::level`.
+    let flow = 2.0 * (level * (1.0 - level)).sqrt();
     let c = f.tint << 8 | 0xff;
     let mut v = vec![Shape {
         pts: vec![(-0.95, 0.0), (0.95, 0.0)],
@@ -472,7 +466,7 @@ fn sound(f: &Frame) -> Vec<Shape> {
         // Bell envelope with a fixed per-bar ripple, so it reads as a waveform, not a hill.
         let shape = (-x * x / 0.45).exp() * (0.8 + 0.2 * (k * 2.4).sin());
         let buzz = 0.5 * (11.0 * f.t + k * 1.7).sin() + 0.5 * (17.0 * f.t + k * 0.9).sin();
-        let h = (MIN + (MAX - MIN) * f.level.clamp(0.0, 1.0) * shape) * (1.0 + 0.3 * f.flow * buzz);
+        let h = (MIN + (MAX - MIN) * level * shape) * (1.0 + 0.3 * flow * buzz);
         v.extend(line(vec![(x, -h), (x, h)], 0.04, c));
     }
     v
@@ -667,7 +661,6 @@ mod tests {
                         t: 1.3,
                         tint: COLORS[1],
                         expression,
-                        flow: level,
                     });
                     assert!(
                         !shapes.is_empty() && shapes.iter().all(|s| s.pts.len() >= 2),
@@ -783,25 +776,27 @@ mod tests {
     }
 
     #[test]
-    fn sound_stretches_and_buzzes_with_flow() {
-        let at = |level: f32, flow: f32, t: f32| {
+    fn sound_stretches_and_buzzes_with_airflow() {
+        let at = |level: f32, t: f32| {
             sound(&Frame {
                 level,
                 phase: Phase::In,
                 t,
                 tint: COLORS[0],
                 expression: [1.0, 0.0, 0.0],
-                flow,
             })
             .iter()
             .flat_map(|s| s.pts.iter().map(|p| p.1.abs()))
             .fold(0.0f32, f32::max)
         };
-        assert!(at(0.0, 0.0, 0.0) < 0.05, "flat when empty");
-        assert!(at(1.0, 0.0, 0.0) > 0.7, "tall when full");
-        assert!(at(1.0, 1.0, 2.3) < 1.0, "stays in the canvas");
-        assert_eq!(at(1.0, 0.0, 0.0), at(1.0, 0.0, 0.7), "still in the hold");
-        assert_ne!(at(0.5, 1.0, 0.0), at(0.5, 1.0, 0.7), "buzzes with airflow");
+        assert!(at(0.0, 0.0) < 0.05, "flat when empty");
+        assert!(at(1.0, 0.0) > 0.7, "tall when full");
+        for i in 0..2000 {
+            let (level, t) = ((i % 20) as f32 / 19.0, i as f32 * 0.05);
+            assert!(at(level, t) < 1.0, "stays in the canvas");
+        }
+        assert_eq!(at(1.0, 0.0), at(1.0, 0.7), "still in the hold");
+        assert_ne!(at(0.5, 0.0), at(0.5, 0.7), "buzzes with airflow");
     }
 
     #[test]
